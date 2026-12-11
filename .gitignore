@@ -1,0 +1,14 @@
+# Maven build output
+target/
+
+# IntelliJ
+.idea/
+*.iml
+
+# Frontend
+node_modules/
+dist/
+build/
+
+# Env/secrets
+.env
