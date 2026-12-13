@@ -232,7 +232,8 @@ table.breakdown td:first-child { text-transform: capitalize; }
 @media (min-width: 1000px) {
   .app { padding: 28px 24px; }
   h1 { font-size: 1.8rem; }
-  .layout { grid-template-columns: minmax(0, 1fr) 330px; align-items: start; }
+  .layout { grid-template-columns: 330px minmax(0, 1fr); align-items: start; }
+  .history-panel { order: -1; }
   .history-panel { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
   .agent-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .usage { grid-template-columns: repeat(6, minmax(0, 1fr)); }

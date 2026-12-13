@@ -51,7 +51,8 @@ public class RunController {
      */
     public record StartRequest(String goal, String provider, String agent, Boolean review,
                                java.util.Map<String, String> agentProviders, Double maxCostUsd, Integer maxTokens,
-                               String documentName, String document, java.util.List<com.conductor.llm.ImageData> images) {}
+                               String documentName, String document, java.util.List<com.conductor.llm.ImageData> images,
+                               Long reuseFrom, Boolean reuseDocument, Boolean reuseImages) {}
 
     /** Result of uploading a PDF: its text, which the browser sends back with the run request. */
     public record UploadedDocument(String name, int pages, int chars, int approxTokens, boolean truncated, String text) {}
@@ -70,20 +71,33 @@ public class RunController {
 
     @PostMapping("/runs")
     public ResponseEntity<?> start(@RequestBody StartRequest req) {
-        boolean hasDocument = req.document() != null && !req.document().isBlank();
-        boolean hasImages = req.images() != null && !req.images().isEmpty();
+        // "Edit and run": keep the PDF and/or images of an earlier run, so only the prompt needs to change
+        String documentName = req.documentName();
+        String document = req.document();
+        var images = req.images();
+        if (req.reuseFrom() != null) {
+            if (Boolean.TRUE.equals(req.reuseDocument()) && (document == null || document.isBlank())) {
+                var old = repo.getDocument(req.reuseFrom());
+                if (old.isPresent()) { documentName = old.get().name(); document = old.get().text(); }
+            }
+            if (Boolean.TRUE.equals(req.reuseImages()) && (images == null || images.isEmpty())) {
+                images = repo.getImages(req.reuseFrom());
+            }
+        }
+        boolean hasDocument = document != null && !document.isBlank();
+        boolean hasImages = images != null && !images.isEmpty();
         if ((req.goal() == null || req.goal().isBlank()) && !hasDocument && !hasImages) {
             return ResponseEntity.badRequest().body(Map.of("error", "Type what you need, or attach a PDF or an image."));
         }
-        if (hasDocument && req.document().length() > MAX_DOCUMENT_CHARS) {
+        if (hasDocument && document.length() > MAX_DOCUMENT_CHARS) {
             return ResponseEntity.badRequest().body(Map.of("error", "The document is too long."));
         }
         String goal = (req.goal() == null || req.goal().isBlank()) ? (hasDocument ? "Summarize this document." : "Describe this image.") : req.goal().trim();
         try {
             long id = service.start(new RunService.Options(goal, req.provider(), req.agent(),
                     Boolean.TRUE.equals(req.review()), req.agentProviders(), req.maxCostUsd(), req.maxTokens(),
-                    hasDocument ? req.documentName() : null, hasDocument ? req.document() : null,
-                    hasImages ? req.images() : java.util.List.of()));
+                    hasDocument ? documentName : null, hasDocument ? document : null,
+                    hasImages ? images : java.util.List.of()));
             return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of("id", id));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

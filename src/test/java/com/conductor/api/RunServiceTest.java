@@ -97,4 +97,37 @@ class RunServiceTest {
         var body = (Map<String, Object>) controller.replay(id).getBody();
         assertEquals("coder:claude", waitFor(((Number) body.get("id")).longValue()).agent());
     }
+
+    @Test
+    void editAndRunKeepsTheEarlierAttachmentsWithANewPrompt() throws Exception {
+        var pic = new com.conductor.llm.ImageData("image/png", "QUJD");
+        long id = service.start(new RunService.Options("Summarize it", "claude", "auto", false, null, null, null,
+                "notes.pdf", "pdf text", java.util.List.of(pic)));
+        waitFor(id);
+
+        var req = new RunController.StartRequest("Now translate it into Spanish", "claude", "auto", false, null, null, null,
+                null, null, null, id, true, true);
+        @SuppressWarnings("unchecked")
+        var body = (Map<String, Object>) controller.start(req).getBody();
+        long newId = ((Number) body.get("id")).longValue();
+        RunDetail again = waitFor(newId);
+
+        assertEquals("Now translate it into Spanish", again.goal());
+        assertEquals("notes.pdf", again.documentName());
+        assertEquals(1, again.imageCount());
+        assertEquals("pdf text", repo.getDocument(newId).orElseThrow().text());
+    }
+
+    @Test
+    void editAndRunCanDropTheEarlierAttachments() throws Exception {
+        long id = service.start(new RunService.Options("Summarize it", "claude", "auto", false, null, null, null,
+                "notes.pdf", "pdf text", java.util.List.of()));
+        waitFor(id);
+
+        var req = new RunController.StartRequest("A plain question", "claude", "auto", false, null, null, null,
+                null, null, null, id, false, false);
+        @SuppressWarnings("unchecked")
+        var body = (Map<String, Object>) controller.start(req).getBody();
+        assertNull(waitFor(((Number) body.get("id")).longValue()).documentName());
+    }
 }

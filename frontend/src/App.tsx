@@ -18,6 +18,7 @@ export default function App() {
   const [activeId, setActiveId] = useState<number | null>(null);
   const [active, setActive] = useState<RunDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ n: number; runId: number; goal: string; documentName?: string | null; imageCount: number } | null>(null);
 
   const refreshRuns = useCallback(() => {
     api.listRuns().then(setRuns).catch(() => {});
@@ -101,6 +102,12 @@ export default function App() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
 
+  /** Puts an earlier prompt (and its attachments) back into the request box so it can be changed and run again. */
+  const editAndRun = (r: RunDetail) => {
+    setDraft({ n: Date.now(), runId: r.id, goal: r.goal, documentName: r.documentName, imageCount: r.imageCount ?? 0 });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const replay = (id: number) => begin(() => api.replay(id));
 
   const running = active?.status === "RUNNING";
@@ -123,10 +130,8 @@ export default function App() {
         </div>
         <div className="badges">
           {backendDown && <span className="badge bad">Backend offline</span>}
-          {health && (
-            <span className={"badge " + (health.storage === "mysql" ? "good" : "warn")}>
-              {health.storage === "mysql" ? "Saved in MySQL" : "In-memory only (MySQL not connected)"}
-            </span>
+          {health && health.storage !== "mysql" && (
+            <span className="badge warn">In-memory only (MySQL not connected)</span>
           )}
         </div>
       </header>
@@ -140,7 +145,7 @@ export default function App() {
       <div className="layout">
         <main>
           <section className="panel">
-            <GoalForm onSubmit={startRun} busy={running} disabled={running || backendDown} providers={providers} />
+            <GoalForm onSubmit={startRun} busy={running} disabled={running || backendDown} providers={providers} draft={draft} />
             {error && (
               <p className="banner error" role="alert">
                 <span>{error}</span>
@@ -176,6 +181,7 @@ export default function App() {
                   <div className="actions">
                     {running && <button className="btn danger" onClick={() => cancel(active.id)}>Cancel run</button>}
                     <button className="btn" disabled={running} onClick={() => replay(active.id)}>Run again</button>
+                    <button className="btn" disabled={running} onClick={() => editAndRun(active)}>Edit and run</button>
                   </div>
                 </div>
                 {(active.documentName || (active.imageCount ?? 0) > 0) && (
@@ -214,7 +220,7 @@ export default function App() {
         </main>
 
         <aside className="panel history-panel">
-          <h2>Chat History</h2>
+          <h2>Run History</h2>
           <RunHistory runs={runs} activeId={activeId} onSelect={setActiveId} onDelete={remove} />
         </aside>
       </div>

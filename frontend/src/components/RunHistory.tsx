@@ -12,7 +12,7 @@ interface Props {
 const steps = (agent: string) => stepsOf(agent);
 
 export default function RunHistory({ runs, activeId, onSelect, onDelete }: Props) {
-  if (runs.length === 0) return <p className="muted">Your chats will appear here.</p>;
+  if (runs.length === 0) return <p className="muted">Your runs will appear here.</p>;
   return (
     <ul className="history">
       {runs.map((r) => (

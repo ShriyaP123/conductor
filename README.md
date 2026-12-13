@@ -18,7 +18,7 @@ several steps ("research X, then write the code"), the Conductor runs just those
 for a review: the Reviewer agent handles it on its own.
 You pick the AI provider per run (Claude or OpenAI), or a different one for each agent; decorators add caching, retry,
 a budget limit and a token/cost report. You can attach a PDF or paste screenshots to a request. A React + TypeScript UI
-shows which agent and provider handled each step, and MySQL stores the chat history.
+shows which agent and provider handled each step, and MySQL stores the run history.
 
 Team: Diksha Sahare, Sampada Hareshwar Patil, Shriya Pratapwar, Sushmita Chandrashekhar Hubli
 
@@ -76,7 +76,7 @@ root password (the user defaults to `root`; change it with `conductor.db.user` i
 The database `conductor` and its tables are created automatically. A database created by an earlier
 version is upgraded automatically (new columns are added).
 If MySQL is unreachable the backend still starts and keeps history in memory
-(the UI shows a yellow "In-memory" badge instead of a green "MySQL" badge).
+(the UI shows a yellow "In-memory only" badge at the top right; with MySQL connected no badge is shown, and `/api/health` reports `"storage":"mysql"`).
 
 ## Step 2 - AI provider (an API key is required)
 Conductor uses a real AI. Put at least one key in `secrets.properties` (Step 0)
@@ -119,7 +119,7 @@ so Replay uses the same PDF; deleting the run deletes it.
 
     mvn test
 
-71 JUnit tests cover the routers (including multi-step requests), routing to each agent, decorators (cache,
+73 JUnit tests cover the routers (including multi-step requests), routing to each agent, decorators (cache,
 retry, token counting, budget limit), cancel, per-agent providers and usage, adapters (against a local stub
 server, no internet needed), factories, the review chain, the command queue, events, PDF text extraction, images, a whole two-provider run against a fake AI server, and the repository.
 The 6 MySQL repository tests run against a separate database `conductor_test` and are skipped when MySQL is
@@ -152,16 +152,17 @@ Leave **Agent** on *Auto (recommended)* and type each request into the box, then
 5. **Override:** click the **Agent** button under the box and force, for example, *Planner* on a research question.
 6. **Review your own code:** paste your code and type "Review this code: ...". The Reviewer agent answers alone (no Coder). The Coder-then-Reviewer loop (Chain of Responsibility) is still in the backend and its tests, via the API option `review`, but the UI no longer offers it.
 7. **Retry (Decorator):** proven by the JUnit tests (a provider that fails, then recovers). With a real provider, a temporary network or rate-limit error is retried automatically and shown as a yellow "retried" note.
-8. **Caching (Decorator):** click **Run again** on a finished chat. It finishes instantly with every call "served from cache" and $0.
+8. **Caching (Decorator):** click **Run again** on a finished run. It finishes instantly with every call "served from cache" and $0.
 9. **Real AI:** use the **Model** button to pick *Claude* or *OpenAI* and watch real token counts and cost.
-10. **Chat History:** click an old chat in the right-hand panel; it shows the steps, the answer, events and cost (stored in MySQL). Each badge shows an agent and its provider.
+10. **Run History:** click an old run in the left-hand panel; it shows the steps, the answer, events and cost (stored in MySQL). Each badge shows an agent and its provider.
 11. **Several steps:** "Research how solar panels work, then write a Python function to model them", or "Summarize this pdf and write a java code to list the verbs" -> only those agents work, in order; the answer has one section per agent with its provider.
 12. **Cancel:** start a run with a longer request and click **Cancel run**; it stops before the next AI call and ends as Cancelled.
-13. **Delete:** click the **x** next to a finished chat in the history; a message names the request before it is removed (a running one must be cancelled first).
+13. **Delete:** click the **x** next to a finished run in the history; a message names the request before it is removed (a running one must be cancelled first).
 14. **Budget:** click **Advanced options** (right of the Run button), set *Tokens* to 50 and run "Make a plan, then write code, then summarize it"; the run ends as Stopped with the reason in the feed. With Claude or OpenAI use *Cost* in dollars.
 15. **Provider per agent:** in **Advanced options** choose, for example, *OpenAI* for the Summarizer and *Claude* for the Coder; the step cards, the answer sections and the cost report show which provider each agent used.
 16. **Per-agent report:** the "Token and cost report" has a table with provider, tokens, cost, calls, cache hits and retries for each agent, plus a total row.
-17. **PDF and screenshots:** attach a PDF or paste a screenshot (see the sections above).
+17. **Edit and run:** click an old run in Run History, then **Edit and run**. Its prompt goes back into the request box, with its PDF and images as chips (click x to drop one). Change the text and click **Run**. **Run again** repeats the same prompt unchanged.
+18. **PDF and screenshots:** attach a PDF or paste a screenshot (see the sections above).
 
 ## REST API
 | Method | URL                    | Purpose |
@@ -182,7 +183,7 @@ Leave **Agent** on *Auto (recommended)* and type each request into the box, then
 Optional extra fields on `POST /api/runs`: `"agentProviders":{"planner":"openai","coder":"claude"}` (provider per agent),
 `"maxCostUsd":0.05` and `"maxTokens":5000` (the run stops with status STOPPED when a limit is reached),
 `"documentName"` and `"document"` (the text returned by `/api/documents`) and `"images":[{"mediaType":"image/jpeg","data":"<base64>"}]` (up to 4).
-The goal may be empty when a document or image is attached.
+The goal may be empty when a document or image is attached. `"reuseFrom":12` with `"reuseDocument"` and `"reuseImages"` (true/false) keeps the PDF and images of run 12 ("Edit and run").
 
 ## CLI only (no UI, no MySQL)
 Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` as an environment variable first (the CLI does not read `secrets.properties`).
@@ -208,7 +209,7 @@ Set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` as an environment variable first (th
       api/                ApiApplication, RunController (MVC Controller), RunService, DatabaseListener (Observer)
     src/test/java/        JUnit 5 tests
     frontend/src/         React + TypeScript UI (MVC View): GoalForm (request box, attachments, pickers, Advanced
-                          options popup), AgentPanel (step cards), AnswerPanel, UsagePanel, LiveFeed, RunHistory (Chat History)
+                          options popup), AgentPanel (step cards), AnswerPanel, UsagePanel, LiveFeed, RunHistory (Run History)
     Milestone1_Conductor.pdf, Milestone2_Conductor.pdf
 
 ## Design patterns (11) and where they are
@@ -221,7 +222,7 @@ Paths are under `src/main/java/com/conductor/` unless noted. Milestone 1 pattern
 | 3 | **Factory** (M1) | `agent/AgentFactory`; `llm/LLMClientFactory` | One builds an agent from its type name; the other builds each agent's provider client stack for a run. |
 | 4 | **Observer** (M1) | `event/EventBus`, `EventListener`, `ConsoleView`; the `DatabaseListener` inside `api/RunService` | Agents publish events (chosen, started, done, retry...); the console, the database and the live stream to the UI subscribe. |
 | 5 | **Mediator** (M1) | `core/Orchestrator` | The Conductor. Agents never talk to each other; the Orchestrator routes the request, runs the agents in order and collects the answer. |
-| 6 | **Repository / DAO** (M1) | `persistence/RunRepository` with `MySqlRunRepository` and `InMemoryRunRepository` | The rest of the app does not know where chat history is stored (MySQL, or memory when MySQL is down). |
+| 6 | **Repository / DAO** (M1) | `persistence/RunRepository` with `MySqlRunRepository` and `InMemoryRunRepository` | The rest of the app does not know where run history is stored (MySQL, or memory when MySQL is down). |
 | 7 | **MVC** (M1) | Model: `persistence/Models`; Controller: `api/RunController` (+ `RunService`); View: `frontend/src` | Data records, REST controller, and the React UI. |
 | 8 | **Decorator** (M2) | `llm/decorator/`: `CachingClient`, `RetryClient`, `TokenCountingClient`, `BudgetLimitClient`, `ImageAttachingClient` (base: `LLMClientDecorator`) | Wrappers stacked around any provider: cache answers, retry failures, count tokens and cost, stop at a budget, attach pasted images. Stack per agent: `BudgetLimit(TokenCounting(Retry(Caching(provider))))`. |
 | 9 | **Adapter** (M2) | `llm/ClaudeAdapter`, `llm/OpenAIAdapter` | Convert our `LLMRequest`/`LLMResponse` (text and images) to and from each vendor's JSON, so agents never see vendor formats. |

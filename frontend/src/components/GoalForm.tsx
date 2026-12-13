@@ -12,9 +12,11 @@ interface Props {
   disabled: boolean;
   busy: boolean;       // a run is in progress
   providers: ProviderInfo[];
+  /** An earlier prompt to edit: its text and which attachments it had (the attachments stay on the server). */
+  draft: { n: number; runId: number; goal: string; documentName?: string | null; imageCount: number } | null;
 }
 
-export default function GoalForm({ onSubmit, disabled, busy, providers }: Props) {
+export default function GoalForm({ onSubmit, disabled, busy, providers, draft }: Props) {
   const [goal, setGoal] = useState("");
   const [provider, setProvider] = useState("");
   const [agent, setAgent] = useState("auto");
@@ -22,6 +24,20 @@ export default function GoalForm({ onSubmit, disabled, busy, providers }: Props)
   const [maxCost, setMaxCost] = useState("");
   const [maxTokens, setMaxTokens] = useState("");
   const [advOpen, setAdvOpen] = useState(false);
+  const [carried, setCarried] = useState<{ runId: number; documentName: string | null; imageCount: number } | null>(null);
+  const textBox = useRef<HTMLTextAreaElement>(null);
+
+  // "Edit and run" on an earlier run: load its prompt and attachments into the box
+  useEffect(() => {
+    if (!draft) return;
+    setGoal(draft.goal);
+    setDoc(null);
+    setImages([]);
+    setDocError(null);
+    setCarried(draft.documentName || draft.imageCount > 0
+      ? { runId: draft.runId, documentName: draft.documentName ?? null, imageCount: draft.imageCount } : null);
+    setTimeout(() => textBox.current?.focus(), 150);
+  }, [draft]);
   const [doc, setDoc] = useState<UploadedDocument | null>(null);
   const [reading, setReading] = useState(false);
   const [docError, setDocError] = useState<string | null>(null);
@@ -85,7 +101,7 @@ export default function GoalForm({ onSubmit, disabled, busy, providers }: Props)
   const resetAdvanced = () => { setAgentProviders({}); setMaxCost(""); setMaxTokens(""); };
   const providerLabel = chosen ? split(chosen.label).name + (split(chosen.label).model ? " · " + split(chosen.label).model : "") : "Loading...";
   const noProvider = providers.length > 0 && !providers.some((p) => p.available);
-  const canSubmit = !disabled && !!provider && !reading && (goal.trim().length > 0 || !!doc || images.length > 0);
+  const canSubmit = !disabled && !!provider && !reading && (goal.trim().length > 0 || !!doc || images.length > 0 || !!carried?.documentName || (carried?.imageCount ?? 0) > 0);
 
   const submit = () => {
     const text = goal.trim();
@@ -94,6 +110,9 @@ export default function GoalForm({ onSubmit, disabled, busy, providers }: Props)
     onSubmit({
       goal: text,          // may be empty when something is attached: the backend then summarizes or describes it
       documentName: doc?.name, document: doc?.text,
+      reuseFrom: carried ? carried.runId : undefined,
+      reuseDocument: carried?.documentName ? true : undefined,
+      reuseImages: carried && carried.imageCount > 0 ? true : undefined,
       images: images.length ? images.map((i) => ({ mediaType: i.mediaType, data: i.data })) : undefined,
       provider, agent, review: false,
       agentProviders: Object.keys(overrides).length ? overrides : undefined,
@@ -109,9 +128,28 @@ export default function GoalForm({ onSubmit, disabled, busy, providers }: Props)
            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
            onDragLeave={() => setDragging(false)}
            onDrop={(e) => { e.preventDefault(); setDragging(false); attachFiles(Array.from(e.dataTransfer.files)); }}>
-        {(doc || reading || images.length > 0) && (
+        {(doc || reading || images.length > 0 || carried) && (
           <div className="attachments">
             {reading && <span className="file-chip"><span className="file-name">Reading PDF...</span></span>}
+            {carried?.documentName && !doc && (
+              <span className="file-chip">
+                <span className="file-icon" aria-hidden="true">PDF</span>
+                <span className="file-text">
+                  <span className="file-name" title={carried.documentName}>{carried.documentName}</span>
+                  <small>from the earlier run</small>
+                </span>
+                <button type="button" aria-label="Remove PDF" onClick={() => setCarried({ ...carried, documentName: null })}>×</button>
+              </span>
+            )}
+            {carried && carried.imageCount > 0 && (
+              <span className="file-chip">
+                <span className="file-text">
+                  <span className="file-name">{carried.imageCount} image{carried.imageCount === 1 ? "" : "s"}</span>
+                  <small>from the earlier run</small>
+                </span>
+                <button type="button" aria-label="Remove images" onClick={() => setCarried({ ...carried, imageCount: 0 })}>×</button>
+              </span>
+            )}
             {doc && (
               <span className="file-chip">
                 <span className="file-icon" aria-hidden="true">PDF</span>
@@ -131,6 +169,7 @@ export default function GoalForm({ onSubmit, disabled, busy, providers }: Props)
           </div>
         )}
         <textarea
+          ref={textBox}
           id="goal" rows={3} value={goal} maxLength={2000}
           placeholder={doc || images.length ? "Optional: say what to do with this, for example: Summarize it" : "For example: Write a Java function to reverse a string"}
           onChange={(e) => setGoal(e.target.value)}

@@ -49,6 +49,9 @@ export interface StartOptions {
   documentName?: string;   // an attached PDF: its name and extracted text
   document?: string;
   images?: { mediaType: string; data: string }[];   // pasted or attached pictures
+  reuseFrom?: number;        // "Edit and run": keep the PDF / images of this earlier run
+  reuseDocument?: boolean;
+  reuseImages?: boolean;
 }
 
 export interface UploadedDocument {
