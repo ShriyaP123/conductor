@@ -18,6 +18,8 @@ public class InMemoryRunRepository implements RunRepository {
         final long id; final String goal, provider, createdAt;
         volatile String status = "RUNNING", finalAnswer, agent = "";
         volatile Usage usage = Usage.EMPTY;
+        volatile Map<String, Usage> perAgent = Map.of();
+        volatile DocumentRecord document;
         final List<EventRecord> events = new CopyOnWriteArrayList<>();
         Row(long id, String goal, String provider) {
             this.id = id; this.goal = goal; this.provider = provider;
@@ -44,11 +46,24 @@ public class InMemoryRunRepository implements RunRepository {
     }
 
     @Override
-    public void finishRun(long runId, String status, String finalAnswer, Usage usage) {
+    public void finishRun(long runId, String status, String finalAnswer, Usage usage, Map<String, Usage> perAgent) {
         Row r = rows.get(runId);
         r.status = status;
         r.finalAnswer = finalAnswer;
         r.usage = usage == null ? Usage.EMPTY : usage;
+        r.perAgent = perAgent == null ? Map.of() : Map.copyOf(perAgent);
+    }
+
+    @Override
+    public boolean deleteRun(long runId) { return rows.remove(runId) != null; }
+
+    @Override
+    public void setDocument(long runId, String name, String text) { rows.get(runId).document = new DocumentRecord(name, text); }
+
+    @Override
+    public Optional<DocumentRecord> getDocument(long runId) {
+        Row r = rows.get(runId);
+        return r == null ? Optional.empty() : Optional.ofNullable(r.document);
     }
 
     @Override
@@ -64,7 +79,8 @@ public class InMemoryRunRepository implements RunRepository {
         Row r = rows.get(runId);
         if (r == null) return Optional.empty();
         return Optional.of(new RunDetail(r.id, r.goal, r.provider, r.agent, r.status, r.finalAnswer,
-                r.createdAt, r.usage, new ArrayList<>(r.events)));
+                r.createdAt, r.usage, new ArrayList<>(r.events), r.perAgent,
+                r.document == null ? null : r.document.name()));
     }
 
     @Override

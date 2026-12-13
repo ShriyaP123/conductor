@@ -1,12 +1,12 @@
 // These mirror the Java records in com.conductor.persistence.Models and com.conductor.llm.Usage
 
-export type RunStatus = "RUNNING" | "COMPLETED" | "FAILED";
+export type RunStatus = "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "STOPPED";
 
 export interface RunSummary {
   id: number;
   goal: string;
   provider: string;
-  agent: string; // the agent the Conductor routed this request to ("" until routed)
+  agent: string; // agent(s) the Conductor routed this request to, e.g. "coder" or "researcher+coder" ("" until routed)
   status: RunStatus;
   createdAt: string;
   costUsd: number;
@@ -14,7 +14,7 @@ export interface RunSummary {
 
 export interface AgentEvent {
   agentName: string;
-  status: string; // ROUTED | START | DONE | REJECTED | RETRY | FAILED
+  status: string; // ROUTED | START | DONE | REJECTED | RETRY | FAILED | CANCELLED | STOPPED
   detail: string;
   createdAt: string;
 }
@@ -32,6 +32,30 @@ export interface RunDetail extends RunSummary {
   finalAnswer: string | null;
   usage: Usage;
   events: AgentEvent[];
+  documentName?: string | null;   // the PDF attached to this run, if any
+  perAgent: Record<string, Usage>; // tokens and cost by agent ("conductor" = the AI router)
+}
+
+/** Everything the user can choose for one run. */
+export interface StartOptions {
+  goal: string;
+  provider: string;
+  agent: string;
+  review: boolean;
+  agentProviders?: Record<string, string>; // e.g. { planner: "openai", coder: "claude" }
+  maxCostUsd?: number;
+  maxTokens?: number;
+  documentName?: string;   // an attached PDF: its name and extracted text
+  document?: string;
+}
+
+export interface UploadedDocument {
+  name: string;
+  pages: number;
+  chars: number;
+  approxTokens: number;
+  truncated: boolean;
+  text: string;
 }
 
 export interface Health {

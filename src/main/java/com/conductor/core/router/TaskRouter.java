@@ -7,4 +7,10 @@ package com.conductor.core.router;
  */
 public interface TaskRouter {
     Route route(String request);
+
+    /**
+     * The agents a request needs, in order. Almost always one. A request that clearly asks for several
+     * steps ("research X, then write the code") returns a short list. Only the agents needed are listed.
+     */
+    default java.util.List<Route> routeAll(String request) { return java.util.List.of(route(request)); }
 }

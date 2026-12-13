@@ -53,14 +53,46 @@ public class Orchestrator {
         return router.route(goal);
     }
 
-    /** Routes automatically, then runs the chosen agent. Returns the answer. */
-    public String run(String goal) { return run(goal, route(goal, null)); }
+    /**
+     * The agents this request needs, in order (usually just one). A forced agent always gives one.
+     * Several are returned only when the request clearly asks for several steps, e.g. "research X, then write the code".
+     */
+    public java.util.List<Route> plan(String goal, String forcedAgent) {
+        if (forcedAgent != null && !forcedAgent.isBlank() && !forcedAgent.equalsIgnoreCase("auto")) {
+            return java.util.List.of(route(goal, forcedAgent));
+        }
+        return router.routeAll(goal);
+    }
 
-    public String run(String goal, Route route) {
-        bus.publish(new AgentEvent("Conductor", "ROUTED", route.agentDisplayName() + " agent: " + route.reason()));
-        WorkContext ctx = new WorkContext(goal);
-        buildChain(route.agent()).handle(ctx);
-        return ctx.answer();
+    /** Routes automatically, then runs the chosen agent. Returns the answer. */
+    public String run(String goal) { return run(goal, plan(goal, null)); }
+
+    public String run(String goal, Route route) { return run(goal, java.util.List.of(route)); }
+
+    /** Runs only the agents in the plan, one after another; each sees the work done so far. */
+    public String run(String goal, java.util.List<Route> routes) { return run(goal, routes, null, null); }
+
+    /** Same, with an attached document (its text is given to every agent that runs). */
+    public String run(String goal, java.util.List<Route> routes, String documentName, String document) {
+        String names = routes.stream().map(Route::agentDisplayName).collect(java.util.stream.Collectors.joining(", then "));
+        String why = routes.size() == 1 ? routes.get(0).reason() : "the request has " + routes.size() + " steps";
+        bus.publish(new AgentEvent("Conductor", "ROUTED", names + " agent" + (routes.size() > 1 ? "s" : "") + ": " + why));
+        WorkContext ctx = new WorkContext(goal, documentName, document);
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        for (Route r : routes) {
+            if (routes.size() > 1 && r.task() != null) {
+                ctx.addNote("[Your step now: " + r.task() + "]\nDo only this step. Use the work above if it helps.");
+            }
+            buildChain(r.agent()).handle(ctx);
+            parts.add(ctx.answer());
+        }
+        if (routes.size() == 1) return parts.get(0);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < routes.size(); i++) {
+            if (i > 0) out.append("\n\n");
+            out.append("## ").append(routes.get(i).agentDisplayName()).append("\n").append(parts.get(i));
+        }
+        return out.toString();
     }
 
     /** The command log and replay of the most recent run. */

@@ -5,7 +5,7 @@ import java.util.Map;
 
 /**
  * A mock that fails the first N attempts of every distinct request, then succeeds.
- * Used to demonstrate the RetryClient decorator recovering from errors.
+ * Test helper (not part of the app): used to prove the RetryClient decorator recovers from errors.
  */
 public class FlakyMockProvider implements LLMClient {
     private final LLMClient delegate;

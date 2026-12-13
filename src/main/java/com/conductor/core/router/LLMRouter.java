@@ -24,6 +24,13 @@ public class LLMRouter implements TaskRouter {
         this.fallback = fallback;
     }
 
+    /** Several steps are detected by the free keyword router; a single step is classified by the AI. */
+    @Override
+    public java.util.List<Route> routeAll(String request) {
+        java.util.List<Route> multi = fallback.routeAll(request);
+        return multi.size() > 1 ? multi : java.util.List.of(route(request));
+    }
+
     @Override
     public Route route(String request) {
         try {

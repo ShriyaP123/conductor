@@ -67,4 +67,41 @@ class RouterTest {
         TaskRouter router = new LLMRouter(req -> { throw new IllegalStateException("network down"); }, keyword);
         assertEquals("researcher", router.route("Explain microservices").agent());
     }
+
+    // ---- Final submission: a request that clearly has several steps gets a short list of agents ----
+
+    @Test
+    void aRequestWithSeveralStepsReturnsOnlyTheAgentsItNeeds() {
+        var routes = keyword.routeAll("Research how solar panels work, then write a Python function to model them");
+        assertEquals(java.util.List.of("researcher", "coder"),
+                routes.stream().map(Route::agent).toList());
+
+        var three = keyword.routeAll("Make a plan for a web app, then write the code, and then summarize it");
+        assertEquals(java.util.List.of("planner", "coder", "summarizer"),
+                three.stream().map(Route::agent).toList());
+    }
+
+    @Test
+    void aSingleStepRequestStillUsesExactlyOneAgent() {
+        assertEquals(1, keyword.routeAll("Explain how solar panels work").size());
+        assertEquals(1, keyword.routeAll("Write a Java class and then add a method").size());   // both steps are coding
+        assertEquals("coder", keyword.routeAll("Write a Python script that renames files").get(0).agent());
+    }
+
+    @Test
+    void multiStepRoutingIsCappedAtThreeAgents() {
+        var routes = keyword.routeAll("Plan it, then write code, then review it, then summarize it, then translate it into French");
+        assertTrue(routes.size() <= 3);
+    }
+
+    @Test
+    void andSplitsTwoDifferentTasksButNotOneTask() {
+        var two = keyword.routeAll("Summarize this pdf and write a java code for listing all verbs");
+        assertEquals(java.util.List.of("summarizer", "coder"), two.stream().map(Route::agent).toList());
+        assertTrue(two.get(1).task().startsWith("write a java code"));        // each step knows its own part
+
+        assertEquals(1, keyword.routeAll("Compare SQL and NoSQL databases").size());
+        assertEquals(1, keyword.routeAll("Translate hello and goodbye into Spanish").size());
+        assertEquals(1, keyword.routeAll("Write code for sorting and searching").size());
+    }
 }

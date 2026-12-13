@@ -34,14 +34,12 @@ public class ApiApplication {
             @Value("${conductor.openai.model:gpt-4o-mini}") String openaiModel,
             @Value("${conductor.openai.price-in-per-million:0.15}") double openaiIn,
             @Value("${conductor.openai.price-out-per-million:0.60}") double openaiOut,
-            @Value("${conductor.mock.delay-ms:0}") long delayMs,
-            @Value("${conductor.flaky.failures:2}") int flakyFailures,
             @Value("${conductor.retry.attempts:3}") int retryAttempts,
             @Value("${conductor.retry.backoff-ms:300}") long backoffMs) {
         return new LLMClientFactory(new LLMClientFactory.Settings(
                 claudeKey, claudeModel, ClaudeAdapter.DEFAULT_URL, new Pricing(claudeIn, claudeOut),
                 openaiKey, openaiModel, OpenAIAdapter.DEFAULT_URL, new Pricing(openaiIn, openaiOut),
-                delayMs, flakyFailures, retryAttempts, backoffMs));
+                retryAttempts, backoffMs));
     }
 
     /** Uses MySQL when reachable, otherwise falls back to memory so the demo never breaks. */
@@ -57,7 +55,7 @@ public class ApiApplication {
             log.warn("=======================================================");
             log.warn(" MySQL not reachable ({})", e.getMessage());
             log.warn(" Falling back to IN-MEMORY history (lost on restart).");
-            log.warn(" Check conductor.db.* in application.properties.");
+            log.warn(" Check conductor.db.password in secrets.properties.");
             log.warn("=======================================================");
             return new InMemoryRunRepository();
         }

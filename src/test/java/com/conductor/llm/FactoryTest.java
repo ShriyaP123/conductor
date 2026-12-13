@@ -4,18 +4,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.conductor.agent.Agent;
 import com.conductor.agent.AgentFactory;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Factory pattern: objects are created by name, with the right decorator stack. */
 class FactoryTest {
-    private LLMClientFactory factory(String claudeKey) {
-        return new LLMClientFactory(new LLMClientFactory.Settings(
-                claudeKey, "claude-haiku-4-5", "http://localhost:1/", new Pricing(1, 5),
-                "", "gpt-4o-mini", "http://localhost:1/", new Pricing(0.15, 0.6),
-                0, 2, 3, 0));
-    }
 
     @Test
     void agentFactoryCreatesEveryAgentByName() {
@@ -29,42 +22,49 @@ class FactoryTest {
 
     @Test
     void providersWithoutKeysAreReportedUnavailable() {
-        LLMClientFactory f = factory("");
-        assertTrue(f.isAvailable("mock"));
-        assertTrue(f.isAvailable("flaky"));
-        assertFalse(f.isAvailable("claude"));
-        assertFalse(f.isAvailable("openai"));
-        assertThrows(IllegalArgumentException.class, () -> f.create("claude", m -> {}));
+        try (StubClaudeServer stub = new StubClaudeServer()) {
+            LLMClientFactory f = stub.factory("", "");
+            assertFalse(f.isAvailable("claude"));
+            assertFalse(f.isAvailable("openai"));
+            assertFalse(f.isAvailable("mock"));            // there is no built-in fake provider any more
+            assertTrue(f.defaultProvider().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> f.create("claude", m -> {}));
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> f.create(null, m -> {}));
+            assertTrue(e.getMessage().contains("No AI provider is configured"));
+        }
     }
 
     @Test
-    void flakyProviderRecoversThroughTheDecoratorStack() {
-        List<String> retries = new ArrayList<>();
-        ClientStack stack = factory("").create("flaky", retries::add);
-
-        stack.client().complete(new LLMRequest("You are a planner.", "Goal: x"));
-
-        assertEquals(2, retries.size());
-        assertEquals(2, stack.usage().get().retries());
+    void theDefaultProviderIsTheFirstOneThatHasAKey() {
+        try (StubClaudeServer stub = new StubClaudeServer()) {
+            assertEquals("claude", stub.factory("sk-test", "sk-oa").defaultProvider().orElseThrow());
+            assertEquals("openai", stub.factory("", "sk-oa").defaultProvider().orElseThrow());
+        }
     }
 
     @Test
     void secondRunOfSameRequestIsServedFromSharedCache() {
-        LLMClientFactory f = factory("");
-        LLMRequest req = new LLMRequest("You are a planner.", "Goal: cache me");
+        try (StubClaudeServer stub = new StubClaudeServer()) {
+            LLMClientFactory f = stub.factory("sk-test", "");
+            LLMRequest req = new LLMRequest("You are a planner.", "Goal: cache me");
 
-        ClientStack run1 = f.create("mock", m -> {});
-        run1.client().complete(req);
-        ClientStack run2 = f.create("mock", m -> {});
-        run2.client().complete(req);
+            ClientStack run1 = f.create("claude", m -> {});
+            run1.client().complete(req);
+            ClientStack run2 = f.create("claude", m -> {});
+            run2.client().complete(req);
 
-        assertEquals(0, run1.usage().get().cacheHits());
-        assertEquals(1, run2.usage().get().cacheHits());
-        assertEquals(0, run2.usage().get().outputTokens());
+            assertEquals(0, run1.usage().get().cacheHits());
+            assertEquals(30, run1.usage().get().inputTokens());
+            assertEquals(1, run2.usage().get().cacheHits());
+            assertEquals(0, run2.usage().get().outputTokens());
+            assertEquals(1, stub.requests.get());           // the second run never reached the (paid) API
+        }
     }
 
     @Test
     void realProviderBecomesAvailableWhenKeyIsSet() {
-        assertTrue(factory("sk-test").isAvailable("claude"));
+        try (StubClaudeServer stub = new StubClaudeServer()) {
+            assertTrue(stub.factory("sk-test", "").isAvailable("claude"));
+        }
     }
 }

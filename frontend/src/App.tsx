@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
-import type { Health, ProviderInfo, RunDetail, RunSummary } from "./types";
+import type { Health, ProviderInfo, RunDetail, RunSummary, StartOptions } from "./types";
 import GoalForm from "./components/GoalForm";
+import Logo from "./components/Logo";
 import AgentPanel from "./components/AgentPanel";
 import LiveFeed from "./components/LiveFeed";
 import RunHistory from "./components/RunHistory";
+import AnswerPanel from "./components/AnswerPanel";
 import UsagePanel from "./components/UsagePanel";
-
-// One example per kind of request, so the routing is easy to demonstrate
-const EXAMPLE_GOALS = [
-  "Compare SQL and NoSQL databases",
-  "Write a Java function to reverse a string",
-  "Make a plan to learn Spring Boot in 4 weeks",
-  "Summarize: microservices split one big application into small services that talk over the network",
-  "Translate good morning into Spanish",
-];
+import { statusLabel } from "./format";
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
@@ -37,12 +31,15 @@ export default function App() {
     refreshRuns();
   }, [refreshRuns]);
 
-  // Poll the selected run every 700 ms until it finishes (this is the "live feed")
+  // Live feed: the server PUSHES updates over server-sent events (no polling).
+  // If the stream cannot be opened, fall back to polling every 700 ms.
   useEffect(() => {
     if (activeId === null) return;
     let stop = false;
     let timer = 0;
-    const tick = async () => {
+    let source: EventSource | null = null;
+
+    const poll = async () => {
       try {
         const detail = await api.getRun(activeId);
         if (stop) return;
@@ -52,10 +49,24 @@ export default function App() {
         if (!stop) setError(String(e));
         return;
       }
-      if (!stop) timer = window.setTimeout(tick, 700);
+      if (!stop) timer = window.setTimeout(poll, 700);
     };
-    timer = window.setTimeout(tick, 0);
-    return () => { stop = true; window.clearTimeout(timer); };
+
+    if (typeof EventSource === "undefined") {
+      poll();
+    } else {
+      source = new EventSource(api.streamUrl(activeId));
+      source.addEventListener("update", (e) => {
+        if (!stop) setActive(JSON.parse((e as MessageEvent).data) as RunDetail);
+      });
+      source.addEventListener("end", () => { source?.close(); refreshRuns(); });
+      source.onerror = () => {            // stream failed or the server closed it: finish by polling
+        source?.close();
+        source = null;
+        if (!stop) poll();
+      };
+    }
+    return () => { stop = true; window.clearTimeout(timer); source?.close(); };
   }, [activeId, refreshRuns]);
 
   const begin = async (start: () => Promise<{ id: number }>) => {
@@ -70,77 +81,137 @@ export default function App() {
     }
   };
 
-  const startRun = (goal: string, provider: string, agent: string, review: boolean) =>
-    begin(() => api.startRun(goal, provider, agent, review));
+  const startRun = (options: StartOptions) => begin(() => api.startRun(options));
+
+  const cancel = async (id: number) => {
+    setError(null);
+    try { await api.cancel(id); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  const remove = async (id: number) => {
+    const goal = runs.find((r) => r.id === id)?.goal ?? "";
+    const short = goal.length > 80 ? goal.slice(0, 80) + "..." : goal;
+    const what = short ? `the request "${short}"` : "this request";
+    if (!window.confirm(`Delete ${what} from your history?\n\nIts answer, activity log and any attached PDF will be removed. This cannot be undone.`)) return;
+    setError(null);
+    try {
+      await api.deleteRun(id);
+      if (id === activeId) { setActiveId(null); setActive(null); }
+      refreshRuns();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
 
   const replay = (id: number) => begin(() => api.replay(id));
 
   const running = active?.status === "RUNNING";
+  const [copied, setCopied] = useState(false);
+  const copyAnswer = async () => {
+    if (!active?.finalAnswer) return;
+    try { await navigator.clipboard.writeText(active.finalAnswer); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }
+    catch { /* clipboard not available */ }
+  };
 
   return (
-    <div className="layout">
-      <header>
-        <div>
-          <h1>Conductor</h1>
-          <p className="tag">Tell it what you need. The Conductor picks the right agent. · Group 6</p>
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="logo"><Logo size={30} /></span>
+          <div>
+            <h1>Conductor</h1>
+            <p className="tag">A multi-agent layer on top of Claude and OpenAI models</p>
+          </div>
         </div>
         <div className="badges">
           {backendDown && <span className="badge bad">Backend offline</span>}
           {health && (
             <span className={"badge " + (health.storage === "mysql" ? "good" : "warn")}>
-              Storage: {health.storage === "mysql" ? "MySQL" : "In-memory (MySQL not connected)"}
+              {health.storage === "mysql" ? "Saved in MySQL" : "In-memory only (MySQL not connected)"}
             </span>
           )}
         </div>
       </header>
 
-      <main>
-        <section className="panel">
-          <GoalForm onSubmit={startRun} disabled={running || backendDown}
-                    examples={EXAMPLE_GOALS} providers={providers} />
-          {error && <p className="error">{error}</p>}
-        </section>
+      {backendDown && (
+        <p className="banner error" role="alert">
+          <span>Cannot reach the backend on port 8080. Start it with <code>mvn spring-boot:run</code>, then refresh this page.</span>
+        </p>
+      )}
 
-        {active && (
-          <>
-            <section className="panel">
-              <h2>
-                Routing <span className={"status " + active.status}>{active.status}</span>
-                <span className="badge">Provider: {active.provider}</span>
-                <button className="link replay" disabled={running} onClick={() => replay(active.id)}>
-                  Replay this goal
-                </button>
-              </h2>
-              <p className="goal">Goal: {active.goal}</p>
-              <AgentPanel events={active.events} />
-            </section>
-
-            <section className="panel">
-              <h2>Live event feed</h2>
-              <LiveFeed events={active.events} />
-            </section>
-
-            {active.finalAnswer && (
-              <section className="panel answer">
-                <h2>Final answer</h2>
-                <p>{active.finalAnswer}</p>
-              </section>
+      <div className="layout">
+        <main>
+          <section className="panel">
+            <GoalForm onSubmit={startRun} busy={running} disabled={running || backendDown} providers={providers} />
+            {error && (
+              <p className="banner error" role="alert">
+                <span>{error}</span>
+                <button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setError(null)}>✕</button>
+              </p>
             )}
+          </section>
 
-            {active.status !== "RUNNING" && (
+          {!active && (
+            <section className="panel empty">
+              <h2>How it works</h2>
+              <ol className="how">
+                <li><strong>Describe</strong> what you need in plain words.</li>
+                <li><strong>Conductor routes it</strong> to the one agent that fits: research, code, a plan, a summary, a translation or a review.</li>
+                <li><strong>Watch it work</strong> live, then read the answer and the token and cost report.</li>
+              </ol>
+            </section>
+          )}
+
+          {active && (
+            <>
               <section className="panel">
-                <h2>Token and cost report</h2>
-                <UsagePanel usage={active.usage} provider={active.provider} />
+                <div className="panel-head">
+                  <h2>
+                    Run #{active.id}
+                    <span className={"status " + active.status}>
+                      {running && <span className="spinner" aria-hidden="true" />}
+                      {statusLabel(active.status)}
+                    </span>
+                  </h2>
+                  <div className="actions">
+                    {running && <button className="btn danger" onClick={() => cancel(active.id)}>Cancel run</button>}
+                    <button className="btn" disabled={running} onClick={() => replay(active.id)}>Run again</button>
+                  </div>
+                </div>
+                <p className="goal">{active.goal}</p>
+                <AgentPanel events={active.events} />
               </section>
-            )}
-          </>
-        )}
-      </main>
 
-      <aside className="panel">
-        <h2>Run history</h2>
-        <RunHistory runs={runs} activeId={activeId} onSelect={setActiveId} />
-      </aside>
+              {active.finalAnswer && (
+                <section className="panel answer">
+                  <div className="panel-head">
+                    <h2>Answer</h2>
+                    <button className="btn" onClick={copyAnswer}>{copied ? "Copied" : "Copy"}</button>
+                  </div>
+                  <AnswerPanel answer={active.finalAnswer} events={active.events} />
+                </section>
+              )}
+
+              {active.status !== "RUNNING" && (
+                <section className="panel">
+                  <h2>Token and cost report</h2>
+                  <UsagePanel usage={active.usage} perAgent={active.perAgent} events={active.events} defaultProvider={active.provider} />
+                </section>
+              )}
+
+              <section className="panel">
+                <details open={running}>
+                  <summary><h2 className="inline">Live event feed <span className="count">{active.events.length}</span></h2></summary>
+                  <LiveFeed events={active.events} />
+                </details>
+              </section>
+            </>
+          )}
+        </main>
+
+        <aside className="panel history-panel">
+          <h2>Run history</h2>
+          <RunHistory runs={runs} activeId={activeId} onSelect={setActiveId} onDelete={remove} />
+        </aside>
+      </div>
     </div>
   );
 }

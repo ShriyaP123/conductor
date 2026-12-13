@@ -121,4 +121,25 @@ class OrchestratorTest {
         assertEquals(0, q.pendingCount());
         assertEquals("Researcher", q.replay().get(0).agentName());
     }
+
+    @Test
+    void aTwoStepRequestRunsExactlyTheTwoAgentsItNeedsInOrder() {
+        List<AgentEvent> events = new ArrayList<>();
+        EventBus bus = new EventBus();
+        bus.subscribe(events::add);
+        Orchestrator o = new Orchestrator(new AgentFactory(new MockProvider()), bus, new KeywordRouter(), 2, false);
+
+        String answer = o.run("Research solar panels, then write a Python function for them",
+                o.plan("Research solar panels, then write a Python function for them", null));
+
+        assertEquals(List.of("Researcher", "Coder"), doneOrder(events));      // no planner, reviewer or summarizer
+        assertTrue(events.get(0).detail().startsWith("Researcher, then Coder agents"));
+        assertTrue(answer.contains("## Researcher") && answer.contains("## Coder"));
+    }
+
+    @Test
+    void aForcedAgentIsNeverSplitIntoSteps() {
+        Orchestrator o = new Orchestrator(new AgentFactory(new MockProvider()), new EventBus(), new KeywordRouter(), 2, false);
+        assertEquals(1, o.plan("Research solar panels, then write code", "researcher").size());
+    }
 }

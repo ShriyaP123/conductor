@@ -12,11 +12,16 @@ public class AgentFactory {
     public static final java.util.List<String> TYPES =
             java.util.List.of("planner", "researcher", "coder", "reviewer", "summarizer", "translator");
 
-    private final LLMClient client;
+    private final java.util.function.Function<String, LLMClient> clients;
 
-    public AgentFactory(LLMClient client) { this.client = client; }
+    /** One AI client for every agent. */
+    public AgentFactory(LLMClient client) { this.clients = type -> client; }
+
+    /** A separate AI client per agent type, so each agent can use its own provider. */
+    public AgentFactory(java.util.function.Function<String, LLMClient> clientPerAgent) { this.clients = clientPerAgent; }
 
     public Agent create(String type) {
+        LLMClient client = clients.apply(type.toLowerCase());
         return switch (type.toLowerCase()) {
             case "planner"    -> new PlannerAgent(client);
             case "researcher" -> new ResearcherAgent(client);

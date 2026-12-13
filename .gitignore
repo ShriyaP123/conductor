@@ -10,5 +10,15 @@ node_modules/
 dist/
 build/
 
-# Env/secrets
+# Secrets: NEVER commit these. Keep real keys and passwords only in these files.
+secrets.properties
+application-local.properties
+*.local.properties
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Claude Code local settings
+.claude/settings.local.json

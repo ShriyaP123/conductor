@@ -14,7 +14,20 @@ public interface RunRepository {
     long createRun(String goal, String provider);
     void setAgent(long runId, String agent);
     void addEvent(long runId, String agentName, String status, String detail);
-    void finishRun(long runId, String status, String finalAnswer, Usage usage);
+    /** @param perAgent usage broken down by agent (may be null) */
+    void finishRun(long runId, String status, String finalAnswer, Usage usage, java.util.Map<String, Usage> perAgent);
+
+    default void finishRun(long runId, String status, String finalAnswer, Usage usage) {
+        finishRun(runId, status, finalAnswer, usage, java.util.Map.of());
+    }
+
+    /** Removes a run and its events. @return false if there was no such run */
+    boolean deleteRun(long runId);
+
+    /** Remembers the document attached to a run (so a replay uses the same one). */
+    void setDocument(long runId, String name, String text);
+
+    Optional<Models.DocumentRecord> getDocument(long runId);
     List<RunSummary> listRuns();
     Optional<RunDetail> getRun(long runId);
     /** "mysql" or "memory" - shown as a badge in the UI. */

@@ -31,6 +31,12 @@
       <artifactId>mysql-connector-j</artifactId>
       <scope>runtime</scope>
     </dependency>
+    <!-- Reads the text of an uploaded PDF -->
+    <dependency>
+      <groupId>org.apache.pdfbox</groupId>
+      <artifactId>pdfbox</artifactId>
+      <version>3.0.3</version>
+    </dependency>
     <!-- JUnit 5 tests -->
     <dependency>
       <groupId>org.springframework.boot</groupId>

@@ -49,6 +49,10 @@ public class MySqlRunRepository implements RunRepository {
             addColumnIfMissing(c, "cache_hits",    "INT NOT NULL DEFAULT 0");
             addColumnIfMissing(c, "retries",       "INT NOT NULL DEFAULT 0");
             addColumnIfMissing(c, "agent",         "VARCHAR(20) NOT NULL DEFAULT ''");   // agent the request was routed to
+            addColumnIfMissing(c, "document_name", "VARCHAR(255)");                          // attached PDF
+            addColumnIfMissing(c, "document_text", "MEDIUMTEXT");
+            addColumnIfMissing(c, "agent_usage",   "TEXT");                                // per-agent token report (JSON)
+            s.execute("ALTER TABLE runs MODIFY COLUMN agent VARCHAR(80) NOT NULL DEFAULT ''");   // several agents: researcher+coder
         } catch (SQLException e) {
             throw new IllegalStateException("MySQL setup failed: " + e.getMessage(), e);
         }
@@ -106,10 +110,11 @@ public class MySqlRunRepository implements RunRepository {
     }
 
     @Override
-    public void finishRun(long runId, String status, String finalAnswer, Usage usage) {
+    public void finishRun(long runId, String status, String finalAnswer, Usage usage,
+                          java.util.Map<String, Usage> perAgent) {
         Usage u = usage == null ? Usage.EMPTY : usage;
         String sql = "UPDATE runs SET status = ?, final_answer = ?, input_tokens = ?, output_tokens = ?, "
-                + "cost_usd = ?, calls = ?, cache_hits = ?, retries = ? WHERE id = ?";
+                + "cost_usd = ?, calls = ?, cache_hits = ?, retries = ?, agent_usage = ? WHERE id = ?";
         try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, status);
             ps.setString(2, finalAnswer);
@@ -119,9 +124,55 @@ public class MySqlRunRepository implements RunRepository {
             ps.setInt(6, u.calls());
             ps.setInt(7, u.cacheHits());
             ps.setInt(8, u.retries());
-            ps.setLong(9, runId);
+            ps.setString(9, toJson(perAgent));
+            ps.setLong(10, runId);
             ps.executeUpdate();
         } catch (SQLException e) { throw new IllegalStateException(e); }
+    }
+
+    @Override
+    public void setDocument(long runId, String name, String text) {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE runs SET document_name = ?, document_text = ? WHERE id = ?")) {
+            ps.setString(1, name);
+            ps.setString(2, text);
+            ps.setLong(3, runId);
+            ps.executeUpdate();
+        } catch (SQLException e) { throw new IllegalStateException(e); }
+    }
+
+    @Override
+    public Optional<DocumentRecord> getDocument(long runId) {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                "SELECT document_name, document_text FROM runs WHERE id = ?")) {
+            ps.setLong(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next() || rs.getString("document_text") == null) return Optional.empty();
+                return Optional.of(new DocumentRecord(rs.getString("document_name"), rs.getString("document_text")));
+            }
+        } catch (SQLException e) { throw new IllegalStateException(e); }
+    }
+
+    @Override
+    public boolean deleteRun(long runId) {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement("DELETE FROM runs WHERE id = ?")) {
+            ps.setLong(1, runId);
+            return ps.executeUpdate() > 0;      // run_events rows go too (ON DELETE CASCADE)
+        } catch (SQLException e) { throw new IllegalStateException(e); }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static String toJson(java.util.Map<String, Usage> perAgent) {
+        try { return JSON.writeValueAsString(perAgent == null ? java.util.Map.of() : perAgent); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException e) { return "{}"; }
+    }
+
+    private static java.util.Map<String, Usage> fromJson(String json) {
+        if (json == null || json.isBlank()) return java.util.Map.of();
+        try {
+            return JSON.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Usage>>() {});
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) { return java.util.Map.of(); }
     }
 
     @Override
@@ -143,9 +194,11 @@ public class MySqlRunRepository implements RunRepository {
         try (Connection c = connect()) {
             String goal, provider, agent, status, finalAnswer, createdAt;
             Usage usage;
+            java.util.Map<String, Usage> perAgent;
+            String documentName;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT goal, provider, agent, status, final_answer, created_at, input_tokens, output_tokens, "
-                            + "cost_usd, calls, cache_hits, retries FROM runs WHERE id = ?")) {
+                            + "cost_usd, calls, cache_hits, retries, agent_usage, document_name FROM runs WHERE id = ?")) {
                 ps.setLong(1, runId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) return Optional.empty();
@@ -158,6 +211,8 @@ public class MySqlRunRepository implements RunRepository {
                     usage = new Usage(rs.getInt("input_tokens"), rs.getInt("output_tokens"),
                             rs.getDouble("cost_usd"), rs.getInt("calls"), rs.getInt("cache_hits"),
                             rs.getInt("retries"));
+                    perAgent = fromJson(rs.getString("agent_usage"));
+                    documentName = rs.getString("document_name");
                 }
             }
             List<EventRecord> events = new ArrayList<>();
@@ -171,7 +226,7 @@ public class MySqlRunRepository implements RunRepository {
                     }
                 }
             }
-            return Optional.of(new RunDetail(runId, goal, provider, agent, status, finalAnswer, createdAt, usage, events));
+            return Optional.of(new RunDetail(runId, goal, provider, agent, status, finalAnswer, createdAt, usage, events, perAgent, documentName));
         } catch (SQLException e) { throw new IllegalStateException(e); }
     }
 
