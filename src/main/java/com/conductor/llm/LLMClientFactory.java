@@ -2,6 +2,7 @@ package com.conductor.llm;
 
 import com.conductor.llm.decorator.BudgetLimitClient;
 import com.conductor.llm.decorator.CachingClient;
+import com.conductor.llm.decorator.ImageAttachingClient;
 import com.conductor.llm.decorator.RetryClient;
 import com.conductor.llm.decorator.TokenCountingClient;
 import java.util.List;
@@ -74,6 +75,12 @@ public class LLMClientFactory {
      */
     public RunClients createRun(String defaultProvider, Map<String, String> overrides, double maxCostUsd,
                                 int maxTokens, RunControl control, Consumer<String> onRetry) {
+        return createRun(defaultProvider, overrides, maxCostUsd, maxTokens, control, onRetry, List.of());
+    }
+
+    /** @param images pictures the user attached; every agent (not the AI router) sends them with its request */
+    public RunClients createRun(String defaultProvider, Map<String, String> overrides, double maxCostUsd,
+                                int maxTokens, RunControl control, Consumer<String> onRetry, List<ImageData> images) {
         return new RunClients((key, run) -> {
             String name = providerFor(key, defaultProvider, overrides);
             if (!isAvailable(name)) throw new IllegalArgumentException("Provider not available: " + name);
@@ -81,7 +88,8 @@ public class LLMClientFactory {
             RetryClient retry = new RetryClient(cached, s.retryAttempts(), s.retryBackoffMs(), onRetry);
             TokenCountingClient counter = new TokenCountingClient(retry, pricingFor(name), retry::retryCount);
             LLMClient limited = new BudgetLimitClient(counter, control, run::total, maxCostUsd, maxTokens);
-            return new RunClients.Entry(limited, counter::usage);
+            boolean withImages = images != null && !images.isEmpty() && !key.equals("conductor");
+            return new RunClients.Entry(withImages ? new ImageAttachingClient(limited, images) : limited, counter::usage);
         });
     }
 

@@ -73,4 +73,16 @@ abstract class RunRepositoryContract {
         repo.deleteRun(id);
         assertTrue(repo.getDocument(id).isEmpty());
     }
+
+    @Test
+    void storesAttachedImagesWithTheRun() {
+        RunRepository repo = repo();
+        long id = repo.createRun("what is this?", "claude");
+        assertTrue(repo.getImages(id).isEmpty());
+        var pic = new com.conductor.llm.ImageData("image/jpeg", "QUJDREVG");
+        repo.setImages(id, java.util.List.of(pic, pic));
+
+        assertEquals(2, repo.getRun(id).orElseThrow().imageCount());
+        assertEquals(pic, repo.getImages(id).get(1));
+    }
 }

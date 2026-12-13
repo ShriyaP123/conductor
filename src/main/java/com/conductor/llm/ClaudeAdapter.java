@@ -33,7 +33,17 @@ public class ClaudeAdapter implements LLMClient {
         body.put("model", model);
         body.put("max_tokens", 1000);                       // cost cap per call
         body.put("system", r.systemPrompt());
-        body.putArray("messages").addObject().put("role", "user").put("content", r.userPrompt());
+        var user = body.putArray("messages").addObject().put("role", "user");
+        if (r.images() == null || r.images().isEmpty()) {
+            user.put("content", r.userPrompt());
+        } else {                                              // pictures first, then the text
+            var parts = user.putArray("content");
+            for (ImageData img : r.images()) {
+                ObjectNode src = parts.addObject().put("type", "image").putObject("source");
+                src.put("type", "base64").put("media_type", img.mediaType()).put("data", img.data());
+            }
+            parts.addObject().put("type", "text").put("text", r.userPrompt());
+        }
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(60))

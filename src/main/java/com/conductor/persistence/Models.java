@@ -16,7 +16,7 @@ public final class Models {
     public record RunDetail(long id, String goal, String provider, String agent, String status,
                             String finalAnswer, String createdAt, Usage usage, List<EventRecord> events,
                             java.util.Map<String, Usage> perAgent,
-                            String documentName) {}
+                            String documentName, int imageCount) {}
 
     /** A document (PDF text) attached to a run. Kept so that the run can be replayed. */
     public record DocumentRecord(String name, String text) {}

@@ -28,7 +28,6 @@ export default function AgentPanel({ events }: { events: AgentEvent[] }) {
   }
   labels = labels.filter((l, i) => labels.indexOf(l) === i);
   const steps = labels.map((l) => AGENTS.find((a) => a.label === l)).filter((a) => !!a);
-  const unused = AGENTS.filter((a) => !labels.includes(a.label));
 
   return (
     <>
@@ -56,9 +55,6 @@ export default function AgentPanel({ events }: { events: AgentEvent[] }) {
             );
           })}
         </ol>
-      )}
-      {unused.length > 0 && steps.length > 0 && (
-        <p className="unused">Not needed: {unused.map((a) => a.label).join(", ")}</p>
       )}
       {(rejections > 0 || retries > 0) && (
         <p className="notes">

@@ -51,6 +51,8 @@ public class MySqlRunRepository implements RunRepository {
             addColumnIfMissing(c, "agent",         "VARCHAR(20) NOT NULL DEFAULT ''");   // agent the request was routed to
             addColumnIfMissing(c, "document_name", "VARCHAR(255)");                          // attached PDF
             addColumnIfMissing(c, "document_text", "MEDIUMTEXT");
+            addColumnIfMissing(c, "images_json",   "LONGTEXT");                            // attached pictures (base64)
+            addColumnIfMissing(c, "image_count",   "INT NOT NULL DEFAULT 0");
             addColumnIfMissing(c, "agent_usage",   "TEXT");                                // per-agent token report (JSON)
             s.execute("ALTER TABLE runs MODIFY COLUMN agent VARCHAR(80) NOT NULL DEFAULT ''");   // several agents: researcher+coder
         } catch (SQLException e) {
@@ -154,6 +156,28 @@ public class MySqlRunRepository implements RunRepository {
     }
 
     @Override
+    public void setImages(long runId, List<com.conductor.llm.ImageData> images) {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement(
+                "UPDATE runs SET images_json = ?, image_count = ? WHERE id = ?")) {
+            ps.setString(1, JSON.writeValueAsString(images));
+            ps.setInt(2, images.size());
+            ps.setLong(3, runId);
+            ps.executeUpdate();
+        } catch (SQLException | com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException(e); }
+    }
+
+    @Override
+    public List<com.conductor.llm.ImageData> getImages(long runId) {
+        try (Connection c = connect(); PreparedStatement ps = c.prepareStatement("SELECT images_json FROM runs WHERE id = ?")) {
+            ps.setLong(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next() || rs.getString(1) == null) return List.of();
+                return JSON.readValue(rs.getString(1), new com.fasterxml.jackson.core.type.TypeReference<List<com.conductor.llm.ImageData>>() {});
+            }
+        } catch (SQLException | java.io.IOException e) { throw new IllegalStateException(e); }
+    }
+
+    @Override
     public boolean deleteRun(long runId) {
         try (Connection c = connect(); PreparedStatement ps = c.prepareStatement("DELETE FROM runs WHERE id = ?")) {
             ps.setLong(1, runId);
@@ -196,9 +220,10 @@ public class MySqlRunRepository implements RunRepository {
             Usage usage;
             java.util.Map<String, Usage> perAgent;
             String documentName;
+            int imageCount;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT goal, provider, agent, status, final_answer, created_at, input_tokens, output_tokens, "
-                            + "cost_usd, calls, cache_hits, retries, agent_usage, document_name FROM runs WHERE id = ?")) {
+                            + "cost_usd, calls, cache_hits, retries, agent_usage, document_name, image_count FROM runs WHERE id = ?")) {
                 ps.setLong(1, runId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) return Optional.empty();
@@ -213,6 +238,7 @@ public class MySqlRunRepository implements RunRepository {
                             rs.getInt("retries"));
                     perAgent = fromJson(rs.getString("agent_usage"));
                     documentName = rs.getString("document_name");
+                    imageCount = rs.getInt("image_count");
                 }
             }
             List<EventRecord> events = new ArrayList<>();
@@ -226,7 +252,7 @@ public class MySqlRunRepository implements RunRepository {
                     }
                 }
             }
-            return Optional.of(new RunDetail(runId, goal, provider, agent, status, finalAnswer, createdAt, usage, events, perAgent, documentName));
+            return Optional.of(new RunDetail(runId, goal, provider, agent, status, finalAnswer, createdAt, usage, events, perAgent, documentName, imageCount));
         } catch (SQLException e) { throw new IllegalStateException(e); }
     }
 

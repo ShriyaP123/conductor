@@ -164,19 +164,25 @@ export default function App() {
             <>
               <section className="panel">
                 <div className="panel-head">
-                  <h2>
-                    Run #{active.id}
-                    <span className={"status " + active.status}>
-                      {running && <span className="spinner" aria-hidden="true" />}
-                      {statusLabel(active.status)}
-                    </span>
+                  <h2 className="run-title">
+                    <span className="run-goal">{active.goal}</span>
+                    {active.status !== "COMPLETED" && (
+                      <span className={"status " + active.status}>
+                        {running && <span className="spinner" aria-hidden="true" />}
+                        {statusLabel(active.status)}
+                      </span>
+                    )}
                   </h2>
                   <div className="actions">
                     {running && <button className="btn danger" onClick={() => cancel(active.id)}>Cancel run</button>}
                     <button className="btn" disabled={running} onClick={() => replay(active.id)}>Run again</button>
                   </div>
                 </div>
-                <p className="goal">{active.goal}</p>
+                {(active.documentName || (active.imageCount ?? 0) > 0) && (
+                  <p className="attached">
+                    Attached: {[active.documentName, (active.imageCount ?? 0) > 0 ? `${active.imageCount} image${active.imageCount === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ")}
+                  </p>
+                )}
                 <AgentPanel events={active.events} />
               </section>
 
@@ -208,7 +214,7 @@ export default function App() {
         </main>
 
         <aside className="panel history-panel">
-          <h2>Run history</h2>
+          <h2>Chat History</h2>
           <RunHistory runs={runs} activeId={activeId} onSelect={setActiveId} onDelete={remove} />
         </aside>
       </div>

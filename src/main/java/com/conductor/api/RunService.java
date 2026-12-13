@@ -10,6 +10,7 @@ import com.conductor.event.AgentEvent;
 import com.conductor.event.EventBus;
 import com.conductor.event.EventListener;
 import com.conductor.llm.BudgetExceededException;
+import com.conductor.llm.ImageData;
 import com.conductor.llm.LLMClientFactory;
 import com.conductor.llm.RunCancelledException;
 import com.conductor.llm.RunClients;
@@ -42,10 +43,16 @@ public class RunService {
      * @param maxCostUsd     stop the run when its cost reaches this (null or 0 = no limit)
      * @param maxTokens      stop the run when its tokens reach this (null or 0 = no limit)
      * @param document       text of an attached PDF (or null); documentName is its file name
+     * @param images         pictures (screenshots) attached to the request, sent to the AI with each agent's request
      */
     public record Options(String goal, String provider, String agent, boolean review,
                           Map<String, String> agentProviders, Double maxCostUsd, Integer maxTokens,
-                          String documentName, String document) {
+                          String documentName, String document, List<ImageData> images) {
+        public Options(String goal, String provider, String agent, boolean review, Map<String, String> agentProviders,
+                       Double maxCostUsd, Integer maxTokens, String documentName, String document) {
+            this(goal, provider, agent, review, agentProviders, maxCostUsd, maxTokens, documentName, document, List.of());
+        }
+
         public static Options of(String goal, String provider, String agent, boolean review) {
             return new Options(goal, provider, agent, review, null, null, null, null, null);
         }
@@ -96,7 +103,9 @@ public class RunService {
         if ((o.maxCostUsd() != null && o.maxCostUsd() < 0) || (o.maxTokens() != null && o.maxTokens() < 0)) {
             throw new IllegalArgumentException("Budget limits must not be negative");
         }
+        ImageData.validate(o.images());
         long runId = repo.createRun(o.goal(), name);
+        if (o.images() != null && !o.images().isEmpty()) repo.setImages(runId, o.images());
         if (o.document() != null && !o.document().isBlank()) repo.setDocument(runId, o.documentName(), o.document());
         RunControl control = new RunControl();
         active.put(runId, control);
@@ -132,7 +141,7 @@ public class RunService {
         try {
             run = clients.createRun(provider, o.agentProviders() == null ? Map.of() : lower(o.agentProviders()),
                     o.maxCostUsd() == null ? 0 : o.maxCostUsd(), o.maxTokens() == null ? 0 : o.maxTokens(), control,
-                    msg -> bus.publish(new AgentEvent("System", "RETRY", msg)));       // Decorator reports retries
+                    msg -> bus.publish(new AgentEvent("System", "RETRY", msg)), o.images() == null ? List.of() : o.images());       // Decorator reports retries
             RunClients rc = run;
             TaskRouter router = "llm".equalsIgnoreCase(routerMode)
                     ? new LLMRouter(rc.client("conductor"), new KeywordRouter())

@@ -33,6 +33,7 @@ export interface RunDetail extends RunSummary {
   usage: Usage;
   events: AgentEvent[];
   documentName?: string | null;   // the PDF attached to this run, if any
+  imageCount?: number;            // how many pictures were attached
   perAgent: Record<string, Usage>; // tokens and cost by agent ("conductor" = the AI router)
 }
 
@@ -47,6 +48,7 @@ export interface StartOptions {
   maxTokens?: number;
   documentName?: string;   // an attached PDF: its name and extracted text
   document?: string;
+  images?: { mediaType: string; data: string }[];   // pasted or attached pictures
 }
 
 export interface UploadedDocument {

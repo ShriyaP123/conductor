@@ -34,7 +34,17 @@ public class OpenAIAdapter implements LLMClient {
         body.put("max_completion_tokens", 1000);            // cost cap per call
         ArrayNode msgs = body.putArray("messages");
         msgs.addObject().put("role", "system").put("content", r.systemPrompt());
-        msgs.addObject().put("role", "user").put("content", r.userPrompt());
+        ObjectNode user = msgs.addObject().put("role", "user");
+        if (r.images() == null || r.images().isEmpty()) {
+            user.put("content", r.userPrompt());
+        } else {
+            ArrayNode parts = user.putArray("content");
+            parts.addObject().put("type", "text").put("text", r.userPrompt());
+            for (ImageData img : r.images()) {
+                parts.addObject().put("type", "image_url").putObject("image_url")
+                        .put("url", "data:" + img.mediaType() + ";base64," + img.data());
+            }
+        }
         try {
             HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(60))

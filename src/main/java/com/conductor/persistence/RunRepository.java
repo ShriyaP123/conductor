@@ -28,6 +28,11 @@ public interface RunRepository {
     void setDocument(long runId, String name, String text);
 
     Optional<Models.DocumentRecord> getDocument(long runId);
+
+    /** Remembers the pictures attached to a run (so a replay uses the same ones). */
+    void setImages(long runId, List<com.conductor.llm.ImageData> images);
+
+    List<com.conductor.llm.ImageData> getImages(long runId);
     List<RunSummary> listRuns();
     Optional<RunDetail> getRun(long runId);
     /** "mysql" or "memory" - shown as a badge in the UI. */

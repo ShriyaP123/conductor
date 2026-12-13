@@ -51,7 +51,7 @@ public class RunController {
      */
     public record StartRequest(String goal, String provider, String agent, Boolean review,
                                java.util.Map<String, String> agentProviders, Double maxCostUsd, Integer maxTokens,
-                               String documentName, String document) {}
+                               String documentName, String document, java.util.List<com.conductor.llm.ImageData> images) {}
 
     /** Result of uploading a PDF: its text, which the browser sends back with the run request. */
     public record UploadedDocument(String name, int pages, int chars, int approxTokens, boolean truncated, String text) {}
@@ -71,17 +71,19 @@ public class RunController {
     @PostMapping("/runs")
     public ResponseEntity<?> start(@RequestBody StartRequest req) {
         boolean hasDocument = req.document() != null && !req.document().isBlank();
-        if ((req.goal() == null || req.goal().isBlank()) && !hasDocument) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Type what you need, or attach a PDF."));
+        boolean hasImages = req.images() != null && !req.images().isEmpty();
+        if ((req.goal() == null || req.goal().isBlank()) && !hasDocument && !hasImages) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Type what you need, or attach a PDF or an image."));
         }
         if (hasDocument && req.document().length() > MAX_DOCUMENT_CHARS) {
             return ResponseEntity.badRequest().body(Map.of("error", "The document is too long."));
         }
-        String goal = (req.goal() == null || req.goal().isBlank()) ? "Summarize this document." : req.goal().trim();
+        String goal = (req.goal() == null || req.goal().isBlank()) ? (hasDocument ? "Summarize this document." : "Describe this image.") : req.goal().trim();
         try {
             long id = service.start(new RunService.Options(goal, req.provider(), req.agent(),
                     Boolean.TRUE.equals(req.review()), req.agentProviders(), req.maxCostUsd(), req.maxTokens(),
-                    hasDocument ? req.documentName() : null, hasDocument ? req.document() : null));
+                    hasDocument ? req.documentName() : null, hasDocument ? req.document() : null,
+                    hasImages ? req.images() : java.util.List.of()));
             return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of("id", id));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
@@ -111,7 +113,7 @@ public class RunController {
                 String forced = userPicked && steps.length == 1 ? steps[0].split(":")[0] : null;
                 long newId = service.start(new RunService.Options(r.goal(), r.provider(), forced, false,
                         perAgent.isEmpty() ? null : perAgent, null, null,
-                        doc.map(d -> d.name()).orElse(null), doc.map(d -> d.text()).orElse(null)));
+                        doc.map(d -> d.name()).orElse(null), doc.map(d -> d.text()).orElse(null), repo.getImages(id)));
                 return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of("id", newId));
             } catch (IllegalArgumentException e) {
                 return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

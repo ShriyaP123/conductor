@@ -20,6 +20,7 @@ public class InMemoryRunRepository implements RunRepository {
         volatile Usage usage = Usage.EMPTY;
         volatile Map<String, Usage> perAgent = Map.of();
         volatile DocumentRecord document;
+        volatile List<com.conductor.llm.ImageData> images = List.of();
         final List<EventRecord> events = new CopyOnWriteArrayList<>();
         Row(long id, String goal, String provider) {
             this.id = id; this.goal = goal; this.provider = provider;
@@ -67,6 +68,15 @@ public class InMemoryRunRepository implements RunRepository {
     }
 
     @Override
+    public void setImages(long runId, List<com.conductor.llm.ImageData> images) { rows.get(runId).images = List.copyOf(images); }
+
+    @Override
+    public List<com.conductor.llm.ImageData> getImages(long runId) {
+        Row r = rows.get(runId);
+        return r == null ? List.of() : r.images;
+    }
+
+    @Override
     public List<RunSummary> listRuns() {
         List<RunSummary> out = new ArrayList<>();
         rows.values().stream().sorted(Comparator.comparingLong((Row r) -> r.id).reversed()).limit(50)
@@ -80,7 +90,7 @@ public class InMemoryRunRepository implements RunRepository {
         if (r == null) return Optional.empty();
         return Optional.of(new RunDetail(r.id, r.goal, r.provider, r.agent, r.status, r.finalAnswer,
                 r.createdAt, r.usage, new ArrayList<>(r.events), r.perAgent,
-                r.document == null ? null : r.document.name()));
+                r.document == null ? null : r.document.name(), r.images.size()));
     }
 
     @Override
